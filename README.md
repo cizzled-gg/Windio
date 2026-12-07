@@ -1,4 +1,4 @@
-# Feature Tracker v0.9.0
+# (Project Windio) Feature Tracker v0.9.0
 
 **0.9.0 — installable, offline, sketch editing, interactive flow map, deploy & test tooling**
 * **Install it as an app and use it offline** (Chrome/Edge desktop, Android Chrome; iPhone/iPad via Share ▸ Add to Home Screen). Host the files on any HTTPS site (GitHub Pages workflow included), open the address, then *Install app* (menu or browser prompt). After the first visit everything — editor, player, starter templates — works without a connection; “Offline” shows in the top bar and cloud features simply wait. New versions install quietly and show **⟳ Update ready**. `.ftproj` files open with the installed app (desktop Chrome/Edge). On localhost the files are always fetched fresh, so development is unaffected.
