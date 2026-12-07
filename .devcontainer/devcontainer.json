@@ -1,0 +1,8 @@
+{
+  "name": "Feature Tracker (tests + preview)",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-20-bookworm",
+  "postCreateCommand": "npm install --no-audit --no-fund && npx playwright install --with-deps chromium",
+  "forwardPorts": [8765],
+  "portsAttributes": { "8765": { "label": "Feature Tracker (npm start)", "onAutoForward": "notify" } },
+  "customizations": { "vscode": { "extensions": ["ms-playwright.playwright"] } }
+}

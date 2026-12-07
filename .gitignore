@@ -1,0 +1,13 @@
+node_modules/
+_site/
+test/.last-run.json
+test/shots/
+test/_dbg*
+*.zip
+cloud/.wrangler/
+cloud/.dev.vars
+cloud/node_modules/
+.dev.vars
+.env
+.DS_Store
+Thumbs.db
