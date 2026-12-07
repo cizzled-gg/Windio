@@ -1,0 +1,20 @@
+# Copy this file to cloud/wrangler.toml and fill in the two marked values. Contains NO secrets, so it is safe to commit.
+# Secrets (ADMIN_TOKEN, ANTHROPIC_API_KEY) are set with `npx wrangler secret put …`, never here.
+name = "feature-tracker"              # becomes https://feature-tracker.<your-subdomain>.workers.dev
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+kv_namespaces = [
+  { binding = "FT_KV", id = "PASTE-THE-ID-FROM-`wrangler kv namespace create FT_KV`" }   # <-- fill in (step 3 of docs/DEPLOY.md)
+]
+
+[vars]
+# The address your app is served from: scheme + host only, no path, no trailing slash.
+# GitHub Pages example: "https://yourname.github.io"   ("*" allows every site: fine for a first test, not for sharing)
+ALLOWED_ORIGIN = "https://YOURNAME.github.io"                                                # <-- fill in
+# AI_MODEL = "claude-haiku-5-5"        # only used if you set ANTHROPIC_API_KEY; check the model name is current
+# AUTO_APPROVE_SCORE = "9"             # leave unset: nothing is published without you approving it
+
+# Optional: once a day, write an AI review beside each queued submission (needs the ANTHROPIC_API_KEY secret). Delete these two lines if you do not want it.
+[triggers]
+crons = ["0 6 * * *"]

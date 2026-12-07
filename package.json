@@ -1,0 +1,22 @@
+{
+  "name": "feature-tracker",
+  "version": "0.9.0",
+  "private": true,
+  "description": "Visual app/website planner. Plain HTML/CSS/JS, no build step.",
+  "scripts": {
+    "start": "python3 -m http.server 8765",
+    "test": "node test/run-all.js",
+    "test:fast": "node test/run-all.js --only node",
+    "test:ui": "node test/run-all.js --only ui",
+    "test:cloud": "node test/worker.test.js && node test/cloud-check.test.js && node test/ui17.test.js",
+    "check:cloud": "node tools/check-cloud.js",
+    "build:site": "node tools/build-site.js",
+    "bump": "node tools/bump-version.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

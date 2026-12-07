@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feature Tracker — self-test</title>
+<link rel="stylesheet" href="css/styles.css">
+<style>
+  body{background:#f4f5f8;color:#1b2030;font:14px/1.5 "Segoe UI",system-ui,sans-serif;margin:0;overflow:auto}
+  .st-wrap{max-width:860px;margin:0 auto;padding:24px 16px 40px}
+  h1{margin:0 0 4px;font-size:22px}
+  .st-sub{color:#5b6378;margin-bottom:14px}
+  .st-sum{padding:12px 16px;border-radius:10px;font-weight:600;margin:12px 0;background:#e8ebf3}
+  .st-sum.ok{background:#d9f5e1;color:#14532d}.st-sum.bad{background:#fde0dd;color:#8a1c12}
+  .st-list{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #dfe3ee;border-radius:10px}
+  .st-list li{display:flex;gap:10px;padding:8px 14px;border-bottom:1px solid #eef0f6;align-items:flex-start}
+  .st-list li:last-child{border-bottom:0}
+  .st-ic{width:20px;flex:none;font-weight:700}
+  .st-pass .st-ic{color:#1a8f3c}.st-fail .st-ic{color:#c62828}.st-skip .st-ic{color:#9a7b00}.st-run .st-ic{color:#5b6378}
+  .st-msg{color:#8a1c12;font:12px/1.4 Consolas,monospace;white-space:pre-wrap;margin-top:2px}
+  .st-ms{margin-left:auto;color:#8a92a8;font-size:12px;white-space:nowrap}
+  .st-env{font:12px/1.5 Consolas,monospace;color:#5b6378;margin:10px 0;white-space:pre-wrap}
+  .st-btns{display:flex;gap:8px;margin:12px 0}
+  /* the editor is mounted here during the editor checks */
+  #app{position:fixed;left:-3000px;top:0;width:1280px;height:800px}
+</style>
+</head>
+<body>
+<div class="st-wrap">
+  <h1>Feature Tracker self-test</h1>
+  <div class="st-sub">Runs automatically. It uses a temporary project that lives only in the browser (nothing on your disk is touched) and exercises the real code.</div>
+  <div class="st-btns"><button class="btn" id="rerun">Run again</button><button class="btn" id="copy">Copy results</button></div>
+  <div class="st-sum" id="sum">Running…</div>
+  <div class="st-env" id="env"></div>
+  <ul class="st-list" id="list"></ul>
+</div>
+<div id="app"><main id="main"></main></div>
+<script src="js/core.js"></script>
+<script src="js/store.js"></script>
+<script src="js/model.js"></script>
+<script src="js/memfs.js"></script>
+<script src="js/bundle.js"></script>
+<script src="js/export.js"></script>
+<script src="js/flow.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/render.js"></script>
+<script src="js/player.js"></script>
+<script src="js/standalone.js"></script>
+<script src="js/a11y.js"></script>
+<script src="js/reuse.js"></script>
+<script src="js/jsondock.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/views.js"></script>
+<script>
+(function () {
+  'use strict';
+  const FT = globalThis.FT, M = FT.model;
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
+  const eq = (a, b, m) => { if (a !== b) throw new Error((m ? m + ': ' : '') + 'expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a)); };
+  async function until(fn, what, ms) {
+    const end = Date.now() + (ms || 5000);
+    for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('Timed out waiting for ' + what); await sleep(30); }
+  }
+
+  /* ---- a Blob-backed in-memory folder, used when the browser has no private file system ---- */
+  class MemFile { constructor(n) { this.kind = 'file'; this.name = n; this.data = new Blob([]); }
+    async getFile() { return new File([this.data], this.name); }
+    async createWritable() { const self = this, parts = []; return { write: async (x) => { parts.push(x && x.type === 'write' ? x.data : x); }, close: async () => { self.data = new Blob(parts); } }; } }
+  class MemDir { constructor(n) { this.kind = 'directory'; this.name = n; this.kids = new Map(); }
+    async getDirectoryHandle(n, o) { const k = this.kids.get(n); if (k) { if (k.kind !== 'directory') throw new DOMException(n, 'TypeMismatchError'); return k; } if (!(o && o.create)) throw new DOMException(n, 'NotFoundError'); const d = new MemDir(n); this.kids.set(n, d); return d; }
+    async getFileHandle(n, o) { const k = this.kids.get(n); if (k) { if (k.kind !== 'file') throw new DOMException(n, 'TypeMismatchError'); return k; } if (!(o && o.create)) throw new DOMException(n, 'NotFoundError'); const f = new MemFile(n); this.kids.set(n, f); return f; }
+    async removeEntry(n) { if (!this.kids.has(n)) throw new DOMException(n, 'NotFoundError'); this.kids.delete(n); }
+    async *entries() { for (const [n, h] of this.kids) yield [n, h]; } }
+
+  async function makeRoot(env) {
+    try {
+      if (navigator.storage && navigator.storage.getDirectory) {
+        const top = await navigator.storage.getDirectory();
+        const name = 'ft-selftest-' + Date.now();
+        const dir = await top.getDirectoryHandle(name, { create: true });
+        env.backend = 'browser private file system (OPFS)';
+        env.cleanup = async () => { try { await top.removeEntry(name, { recursive: true }); } catch (e) { /* ignore */ } };
+        return dir;
+      }
+    } catch (e) { env.opfsError = String(e && e.message || e); }
+    env.backend = 'in-memory folder (this browser has no private file system here)';
+    env.cleanup = async () => {};
+    return new MemDir('mem');
+  }
+  async function walk(dir, prefix) {
+    let out = [];
+    for await (const [n, h] of dir.entries()) out = out.concat(h.kind === 'directory' ? await walk(h, prefix + n + '/') : [prefix + n]);
+    return out;
+  }
+  const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+  const png = () => new Blob([PNG], { type: 'image/png' });
+
+  /* ---- the checks ---- */
+  const T = [];
+  const test = (name, fn, opt) => T.push({ name, fn, optional: opt });
+  const C = {}; // shared state between checks
+  const el = (frame, name, over) => { const e = M.newElement('shape', over); e.name = name; frame.elements.push(e); return e; };
+
+  test('Create a project; folders and files are written in the right places', async (env) => {
+    C.root = await makeRoot(env);
+    await M.create(C.root, { title: 'Self-test', description: '', type: 'Website' });
+    C.blk = await M.addBlock({ name: 'Login' });
+    C.sA = await M.addSeq(C.blk.id, { name: 'Flow A' });
+    C.sB = await M.addSeq(C.blk.id, { name: 'Flow B' });
+    C.f1 = await M.addFrame(C.sA.id, { name: 'Welcome' });
+    C.f2 = await M.addFrame(C.sA.id, { name: 'Dashboard' });
+    C.f3 = await M.addFrame(C.sB.id, { name: 'Other' });
+    await M.flush();
+    const files = await walk(C.root, '');
+    assert(files.includes('project.json'), 'project.json');
+    assert(files.includes(`blocks/${C.blk.id}/block.json`), 'block.json');
+    assert(files.includes(`blocks/${C.blk.id}/sequences/${C.sA.id}/sequence.json`), 'sequence.json');
+    assert(files.includes(`blocks/${C.blk.id}/sequences/${C.sA.id}/frames/${C.f1.id}.json`), 'frame json');
+  });
+
+  test('Edit a frame (elements, lock, background image, link) and autosave it', async () => {
+    const f = await M.getFrame(C.f1.id);
+    const a = el(f, 'Title', { x: 60, y: 40, w: 300, h: 80 }), b = el(f, 'Button', { x: 60, y: 200, w: 160, h: 50 }), c = el(f, 'Card', { x: 400, y: 200, w: 200, h: 120 });
+    c.locked = true;
+    b.controls.events.push({ id: FT.uid('ev'), trigger: 'onClick', actions: [{ id: FT.uid('ac'), type: 'gotoFrame', frameId: C.f2.id }] });
+    C.img = await M.importAsset(png());
+    f.canvas.bgImage = C.img; f.canvas.bgFit = 'cover';
+    a.visual.fillType = 'image'; a.visual.fillImage = C.img;
+    M.scheduleSave(f);
+    await M.flush();
+    C.ids = { a: a.id, b: b.id, c: c.id };
+    const again = await FT.store.readJSON(M.paths.frame(C.blk.id, C.sA.id, C.f1.id));
+    eq(again.elements.length, 3, 'elements on disk');
+    eq(again.canvas.bgImage, C.img, 'bg image on disk');
+    eq(again.elements.find((e) => e.name === 'Card').locked, true, 'lock on disk');
+  });
+
+  test('Close and reopen the project from disk', async () => {
+    M.close();
+    await M.open(C.root);
+    eq(M.listBlocks(false).length, 1);
+    eq(M.listSeqs(C.blk.id, false).length, 2);
+    const f = await M.getFrame(C.f1.id);
+    eq(f.elements.length, 3); eq(f.canvas.bgImage, C.img);
+  });
+
+  test('Duplicate a sequence: new ids, links follow the copy, images shared', async () => {
+    const r = await M.duplicateSeq(C.sA.id);
+    eq(r.added.length, 2);
+    const c1 = await M.getFrame(r.added[0]);
+    assert(c1.id !== C.f1.id, 'fresh id');
+    eq(c1.canvas.bgImage, C.img, 'image kept');
+    const btn = c1.elements.find((e) => e.name === 'Button');
+    eq(btn.controls.events[0].actions[0].frameId, r.added[1], 'link follows the copy');
+    eq((await M.getFrame(C.f1.id)).elements.find((e) => e.name === 'Button').controls.events[0].actions[0].frameId, C.f2.id, 'original untouched');
+  });
+
+  test('Duplicate a block', async () => {
+    const r = await M.duplicateBlock(C.blk.id);
+    assert(r.frames >= 3, 'frames copied: ' + r.frames);
+    eq(M.listBlocks(false).length, 2);
+  });
+
+  test('Frame package: export, then import into another sequence (images come along)', async () => {
+    const pkg = await M.buildFramePackage([C.f1.id]);
+    assert(Object.keys(pkg.assets).length >= 1, 'image embedded');
+    const res = await M.importFramePackage(C.sB.id, JSON.parse(JSON.stringify(pkg)));
+    eq(res.added.length, 1);
+    const f = await M.getFrame(res.added[0]);
+    assert(f.canvas.bgImage && f.canvas.bgImage !== C.img, 'background image re-saved as a new file');
+    assert(await FT.store.readBlob(f.canvas.bgImage), 'the new image file exists');
+  });
+
+  test('Project search finds text inside frames', async () => {
+    const f = await M.getFrame(C.f2.id);
+    const t = el(f, 'Headline', { x: 10, y: 10, w: 200, h: 40 }); t.visual.text = 'Welcome back, traveller';
+    M.scheduleSave(f); await M.flush();
+    const hits = await M.search('traveller', { deep: true });
+    assert(hits.some((h) => h.frameId === C.f2.id), 'found in Dashboard');
+  });
+
+  test('AI export mentions frames, links and locked elements', async () => {
+    const txt = (await FT.exporter.build({ kind: 'frame', ids: [C.f1.id] })).text;
+    assert(/Welcome/.test(txt), 'frame name');
+    assert(/locked/i.test(txt), 'locked note');
+    assert(/background image/i.test(txt), 'background image note');
+  });
+
+  test('Standalone slideshow HTML embeds the images', async () => {
+    if (location.protocol === 'file:') { const e = new Error('Skipped: slideshow export needs the app served over http (run.bat). Not a failure.'); e.skip = true; throw e; }
+    const html = (await FT.standalone.build({ kind: 'sequence', ids: [C.sA.id] })).html;
+    assert(html.length > 2000, 'page built');
+    assert(/data:image\/png;base64/.test(html), 'image embedded as data');
+  });
+
+  test('Renderer shows background and element images; locked class is editor-only', async () => {
+    const f = await M.getFrame(C.f1.id);
+    const stage = document.createElement('div'); document.body.appendChild(stage);
+    const nodes = FT.render.frame(f, stage, { mode: 'play' });
+    eq(Object.keys(nodes).length, 3, 'nodes');
+    await until(() => /url\(/.test(stage.style.backgroundImage), 'background image');
+    assert(!stage.querySelector('.ft-locked'), 'no lock in play mode');
+    stage.remove();
+  });
+
+  test('Editor: tabs, multi-select editing, lock/unlock and undo', async () => {
+    let exited = false;
+    await FT.editor.open(C.f1.id, { onExit: () => { exited = true; } });
+    const ed = FT.editor._current;
+    ed.setSelection([C.ids.a, C.ids.b]);
+    eq(ed.selIds().length, 2, 'two selected');
+    const tabs = [...document.querySelectorAll('.itabs .itab')].map((x) => x.dataset.tab);
+    assert(tabs.includes('layout') && tabs.includes('controls'), 'tabs: ' + tabs.join());
+    document.querySelector('.itab[data-tab=layout]').click();
+    await sleep(30);
+    const row = [...document.querySelectorAll('.insp-in .frow')].find((r) => (r.firstElementChild || {}).textContent === 'Width');
+    assert(row, 'width field');
+    const inp = row.querySelector('input'); inp.value = '333'; inp.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(30);
+    eq(ed.frame.elements.find((e) => e.id === C.ids.a).w, 333, 'first');
+    eq(ed.frame.elements.find((e) => e.id === C.ids.b).w, 333, 'second');
+    ed.undo(); await sleep(30);
+    eq(ed.frame.elements.find((e) => e.id === C.ids.a).w, 300, 'undo restores both');
+    // the Card is locked on disk: select-all must skip it, and its tree row is marked
+    ed.setSelection(ed.frame.elements.map((e) => e.id));
+    eq(ed.selIds().includes(C.ids.c), false, 'select-all skips the locked card');
+    assert(document.querySelector(`.tree .row[data-id="${C.ids.c}"].locked`), 'tree shows it locked');
+    document.querySelector(`.tree .row[data-id="${C.ids.c}"] .lk`).click(); await sleep(30);
+    eq(ed.frame.elements.find((e) => e.id === C.ids.c).locked, false, 'unlocked from the tree');
+    ed.setSelection([C.ids.c]);
+    eq(ed.selIds().length, 1, 'now selectable');
+    // the save pill keeps its size and position while it changes text
+    const pill = document.querySelector('.ed-status'), r1 = pill.getBoundingClientRect();
+    ed.edit('x', () => {}); const r2 = pill.getBoundingClientRect();
+    eq(Math.round(r1.width), Math.round(r2.width), 'pill width stable'); eq(Math.round(r1.left), Math.round(r2.left), 'pill position stable');
+    await until(() => pill.dataset.state === 'saved', 'saved state', 6000);
+    await ed.exit();
+    assert(exited, 'editor closed');
+  });
+
+  test('v0.7 editor: arrow shapes, transparent fills, attach to any element, unreachable check', async () => {
+    await FT.editor.open(C.f1.id, { onExit() {} });
+    const ed = FT.editor._current;
+    ed.addElement('shape', { w: 180, h: 80, visual: Object.assign({}, M.BASE_VISUAL, M.TYPE_DEFAULTS.shape.visual, { shape: 'arrowRight', stroke: '#000000', strokeWidth: 3 }) });
+    const arrow = ed.frame.elements[ed.frame.elements.length - 1];
+    const an = document.querySelector(`.ed .ft-el[data-id="${arrow.id}"]`);
+    assert(/^polygon/.test(an.style.clipPath), 'arrow is clipped to a polygon');
+    assert(an.querySelector('svg.ft-outline'), 'outline follows the arrow');
+    const a = ed.frame.elements.find((e) => e.id === C.ids.a);
+    ed.edit('fo', () => { a.visual.fillOpacity = 0.5; });
+    const an2 = document.querySelector(`.ed .ft-el[data-id="${a.id}"]`);
+    assert(an2.querySelector('.ft-bgl'), 'transparent fill is painted on its own layer');
+    ed.select(C.ids.b); await sleep(30);
+    const sel = [...document.querySelectorAll('.insp-in .frow')].find((r) => (r.firstElementChild || {}).textContent === 'Attached to');
+    assert(sel, 'Attached to row');
+    const dd = sel.querySelector('select'); dd.value = C.ids.a; dd.dispatchEvent(new Event('change', { bubbles: true })); await sleep(30);
+    eq(ed.frame.elements.find((e) => e.id === C.ids.b).parentId, C.ids.a, 'attached to a non-panel element');
+    const opts = [...document.querySelectorAll('.insp-in .frow')].find((r) => (r.firstElementChild || {}).textContent === 'Attached to');
+    ed.select(C.ids.a); await sleep(30);
+    const own = [...document.querySelectorAll('.insp-in .frow')].find((r) => (r.firstElementChild || {}).textContent === 'Attached to').querySelector('select');
+    assert(![...own.options].some((o) => o.value === C.ids.b), 'a parent cannot be attached to its own child'); void opts;
+    const u = await M.unreachable();
+    assert(u && u.frames instanceof Set, 'unreachable() answers with sets');
+    await ed.exit();
+  });
+
+  test('Accessibility: dialog and menu roles, keyboard in the Elements list, announcements', async () => {
+    await FT.editor.open(C.f1.id, { onExit() {} });
+    const ed = FT.editor._current;
+    const rows = [...document.querySelectorAll('.tree .row')];
+    assert(rows.length >= 2, 'rows');
+    eq(document.querySelectorAll('.tree .row[tabindex="0"]').length, 1, 'one tab stop in the list');
+    const r0 = rows[0]; r0.focus();
+    r0.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    await sleep(40);
+    eq(ed.selIds().length, 1, 'arrow selects the next element');
+    assert(document.activeElement.closest('.tree .row'), 'focus stays in the list');
+    FT.ui.menu(document.querySelector('.ed-top button'), [{ label: 'One', onClick() {} }, { label: 'Two', onClick() {} }]);
+    assert(document.querySelector('.menu[role=menu] .mi[role=menuitem]'), 'menu roles');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert(!document.querySelector('.menu'), 'Escape closes the menu');
+    const p = FT.ui.confirm({ title: 'Sure?', message: 'x' });
+    await until(() => document.querySelector('.modal[role=dialog][aria-modal=true]'), 'dialog role');
+    document.querySelector('.modal footer .btn:not(.primary)').click();
+    eq(await p, false, 'cancel');
+    FT.a11y.say('hello'); await sleep(80);
+    eq(document.getElementById('ft-live').textContent, 'hello', 'live region');
+    await ed.exit();
+  });
+
+  test('v0.8: sketch strokes are cleaned, the JSON panel applies one undoable edit, the flow map links frames', async () => {
+    await FT.editor.open(C.f1.id, { onExit() {} });
+    const ed = FT.editor._current;
+    const junk = FT.model.sanitizeFrame(FT.clone(Object.assign({}, ed.frame, { elements: [{ type: 'sketch', visual: { strokes: [{ c: 'red', w: 1e9, p: [1, 2, 'x', 3] }, 7], sketchW: -1 } }] })));
+    const sk = junk.elements[0].visual;
+    eq(sk.strokes.length, 1, 'junk strokes dropped'); assert(sk.strokes[0].w <= 80 && sk.strokes[0].p.length % 2 === 0 && /^#/.test(sk.strokes[0].c), 'stroke fields repaired');
+    const n0 = ed.frame.elements.length;
+    const dock = document.querySelector('.json-dock');
+    assert(dock, 'JSON panel exists');
+    const next = FT.clone(ed.frame); next.elements.push({ type: 'shape', name: 'From JSON', x: 5, y: 5, w: 30, h: 30 });
+    document.querySelector('.ed-top').querySelectorAll('button').forEach((b) => { if (/JSON/.test(b.textContent)) b.click(); });
+    await sleep(60);
+    const area = dock.querySelector('.jd-text'); area.value = JSON.stringify(next, null, 2); area.dispatchEvent(new Event('input', { bubbles: true }));
+    [...dock.querySelectorAll('button')].find((b) => b.textContent === 'Apply').click(); await sleep(60);
+    eq(ed.frame.elements.length, n0 + 1, 'applied');
+    [...document.querySelectorAll('.ed-top button')].find((b) => /Undo/.test(b.textContent)).click(); await sleep(40);
+    eq(ed.frame.elements.length, n0, 'one Undo reverts the whole JSON edit');
+    const g = FT.flow.build([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], { a: { elements: [{ name: 'Go', type: 'button', controls: { events: [{ trigger: 'onClick', actions: [{ type: 'gotoFrame', frameId: 'b' }] }] } }] } }, () => '');
+    eq(g.edges.filter((e) => e.kind === 'goto').length, 1, 'flow map sees the link');
+    const b = await FT.bundle.pack(FT.store.getRoot());
+    eq(FT.bundle.validate(b).length, 0, 'the open project packs into a valid .ftproj');
+    await ed.exit();
+  });
+
+  test('Play is a slideshow: whole sequence, click / → advance, Stop closes', async () => {
+    const list = M.listFrames(C.sA.id, false).map((f) => f.id);
+    FT.player.open({ frameIds: list, startId: list[0] });
+    await until(() => document.querySelector('.pl .pl-stage .ft-el'), 'player');
+    assert(/\(1\/2\)/.test(document.querySelector('.pl-title').textContent), 'starts at frame 1 of 2');
+    document.querySelector('.pl-stage').dispatchEvent(new MouseEvent('click', { bubbles: true })); // empty area
+    await until(() => /\(2\/2\)/.test(document.querySelector('.pl-title').textContent), 'next frame after a click');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await until(() => /\(1\/2\)/.test(document.querySelector('.pl-title').textContent), 'back with ←');
+    document.querySelector('.pl .pl-bar .btn.danger').click();
+    await until(() => !document.querySelector('.pl'), 'player closed');
+  });
+
+  /* ---- runner ---- */
+  let running = false;
+  async function run() {
+    if (running) return; running = true;
+    const list = $('list'); list.replaceChildren();
+    const env = {}, rows = [];
+    let pass = 0, fail = 0, skip = 0;
+    $('sum').className = 'st-sum'; $('sum').textContent = 'Running…';
+    for (const t of T) {
+      const li = document.createElement('li'); li.className = 'st-run';
+      li.innerHTML = '<span class="st-ic">…</span><div><div class="st-nm"></div><div class="st-msg"></div></div><span class="st-ms"></span>';
+      li.querySelector('.st-nm').textContent = t.name; list.appendChild(li);
+      const t0 = performance.now();
+      try { await t.fn(env); pass++; li.className = 'st-pass'; li.querySelector('.st-ic').textContent = '✓'; rows.push('PASS  ' + t.name); }
+      catch (e) {
+        if (e && e.skip) { skip++; li.className = 'st-skip'; li.querySelector('.st-ic').textContent = '–'; li.querySelector('.st-msg').style.color = '#7a6200'; li.querySelector('.st-msg').textContent = e.message; rows.push('SKIP  ' + t.name + ' — ' + e.message); }
+        else { fail++; li.className = 'st-fail'; li.querySelector('.st-ic').textContent = '✗'; li.querySelector('.st-msg').textContent = String(e && e.stack || e).split('\n').slice(0, 4).join('\n'); rows.push('FAIL  ' + t.name + '\n      ' + String(e && e.message || e)); }
+      }
+      li.querySelector('.st-ms').textContent = Math.round(performance.now() - t0) + ' ms';
+    }
+    try { M.close(); } catch (e) { /* ignore */ }
+    if (env.cleanup) await env.cleanup();
+    const envTxt = `Feature Tracker ${FT.VERSION}\nBrowser: ${navigator.userAgent}\nFile System Access (folder picker): ${'showDirectoryPicker' in window ? 'yes' : 'NO — project folders cannot be opened in this browser (use Edge or Chrome)'}\nTest storage: ${env.backend || '?'}${env.opfsError ? '\nOPFS error: ' + env.opfsError : ''}`;
+    $('env').textContent = envTxt;
+    $('sum').className = 'st-sum ' + (fail ? 'bad' : 'ok');
+    $('sum').textContent = fail ? `${fail} of ${pass + fail + skip} checks FAILED` : `All ${pass} checks passed` + (skip ? ` (${skip} skipped)` : '');
+    C.report = `${$('sum').textContent}\n${envTxt}\n\n${rows.join('\n')}`;
+    running = false;
+  }
+  $('rerun').onclick = run;
+  $('copy').onclick = async () => { try { await navigator.clipboard.writeText(C.report || ''); $('copy').textContent = 'Copied'; setTimeout(() => ($('copy').textContent = 'Copy results'), 1500); } catch (e) { prompt('Copy the results:', C.report || ''); } };
+  addEventListener('error', (e) => { const s = $('env'); s.textContent += '\nScript error: ' + e.message; });
+  run();
+})();
+</script>
+</body>
+</html>

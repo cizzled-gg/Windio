@@ -1,0 +1,158 @@
+{
+ "items": [
+  {
+   "id": "login-flow",
+   "title": "Login & sign-up flow",
+   "description": "Sign in, wrong password, forgot password — the screens and the decisions behind them.",
+   "tags": [
+    "auth",
+    "forms",
+    "errors"
+   ],
+   "file": "gallery/projects/login-flow.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "empty-states",
+   "title": "Empty, loading and error states",
+   "description": "The three screens every list needs and everyone forgets: nothing yet, loading, and failed.",
+   "tags": [
+    "states",
+    "lists",
+    "errors"
+   ],
+   "file": "gallery/projects/empty-states.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "checkout",
+   "title": "Checkout in three steps",
+   "description": "Cart, details, payment, confirmation. What changes between steps and what must never be lost.",
+   "tags": [
+    "commerce",
+    "forms",
+    "flow"
+   ],
+   "file": "gallery/projects/checkout.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "settings-screen",
+   "title": "Settings screen",
+   "description": "Grouped settings, instant-save toggles, and the dangerous actions kept apart.",
+   "tags": [
+    "settings",
+    "forms",
+    "toggles"
+   ],
+   "file": "gallery/projects/settings-screen.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "search-filters",
+   "title": "Search with filters",
+   "description": "Search box, filter chips, results, and what to show when nothing matches.",
+   "tags": [
+    "search",
+    "lists",
+    "filters"
+   ],
+   "file": "gallery/projects/search-filters.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "onboarding-tour",
+   "title": "Onboarding in four screens",
+   "description": "Welcome, one choice, one quick win, done — without a long tour nobody reads.",
+   "tags": [
+    "onboarding",
+    "first-run"
+   ],
+   "file": "gallery/projects/onboarding-tour.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "notifications-center",
+   "title": "Notifications center",
+   "description": "Bell, unread count, list with actions, empty state, and preferences.",
+   "tags": [
+    "notifications",
+    "lists"
+   ],
+   "file": "gallery/projects/notifications-center.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "chat-screen",
+   "title": "Chat conversation",
+   "description": "Message list, composer, sending/failed states, typing indicator.",
+   "tags": [
+    "chat",
+    "realtime",
+    "states"
+   ],
+   "file": "gallery/projects/chat-screen.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "profile-editor",
+   "title": "Profile editor",
+   "description": "Avatar, name, bio with character count, validation, unsaved-changes guard.",
+   "tags": [
+    "profile",
+    "forms",
+    "validation"
+   ],
+   "file": "gallery/projects/profile-editor.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "pricing-page",
+   "title": "Pricing page",
+   "description": "Three plans, a highlighted one, billing toggle, and the questions people really have.",
+   "tags": [
+    "pricing",
+    "marketing",
+    "conversion"
+   ],
+   "file": "gallery/projects/pricing-page.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "file-upload",
+   "title": "File upload",
+   "description": "Choose or drop, progress, success, too big, wrong type, and cancel.",
+   "tags": [
+    "upload",
+    "states",
+    "errors"
+   ],
+   "file": "gallery/projects/file-upload.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "dashboard-overview",
+   "title": "Dashboard overview",
+   "description": "Key numbers, a chart, recent activity, and the loading/empty variants.",
+   "tags": [
+    "dashboard",
+    "data",
+    "states"
+   ],
+   "file": "gallery/projects/dashboard-overview.ftproj",
+   "author": "Feature Tracker starter"
+  },
+  {
+   "id": "error-pages",
+   "title": "Error pages",
+   "description": "404, 500, offline and no-permission pages that help instead of blame.",
+   "tags": [
+    "errors",
+    "states",
+    "web"
+   ],
+   "file": "gallery/projects/error-pages.ftproj",
+   "author": "Feature Tracker starter"
+  }
+ ]
+}
